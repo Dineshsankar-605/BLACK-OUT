@@ -642,6 +642,28 @@ a:focus-visible {
   gap: clamp(8px, 1.6vh, 12px);
 }
 
+/* ---------- Play stage: Intercom + board share one width ---------- */
+
+.play-stage {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1.2vh, 10px);
+  width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.play-stage > * {
+  min-width: 0;
+}
+
+/* The board fills the shared width, so its edges match the Intercom above it. */
+.play-stage > .board {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
 /* ---------- Telemetry and actions ---------- */
 
 .telemetry {
@@ -805,6 +827,28 @@ a:focus-visible {
   height: clamp(128px, 22vh, 184px);
 }
 
+/*
+ * 25 / 75 split: in the game the whole skyline card (art + progress footer)
+ * is a quarter of the viewport, capped on tall desktops. Everything below it
+ * (tabs, Intercom, board, controls) gets the remaining three quarters.
+ */
+.skyline--game {
+  display: flex;
+  flex-direction: column;
+  height: clamp(140px, 25vh, 240px);
+  height: clamp(140px, 25dvh, 240px);
+}
+
+.skyline--game .skyline-svg {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+.skyline--game .skyline-footer {
+  flex: none;
+}
+
 .skyline-count {
   position: absolute;
   top: 8px;
@@ -890,6 +934,15 @@ a:focus-visible {
 .sky-street {
   fill: #1e293b;
   transition: fill 600ms ease;
+}
+
+.sky-water {
+  opacity: 0;
+  transition: opacity 600ms ease;
+}
+
+.sky--s4 .sky-water {
+  opacity: 0.45;
 }
 
 .sky-pylons {
@@ -1068,47 +1121,178 @@ a:focus-visible {
 
 /* ---------- Intercom ---------- */
 
+/*
+ * Slim chamfered banner: a 1.5px cyan→magenta gradient frame (outer clip-path)
+ * around a dark screen (inner clip-path, 1.5px smaller). The glow is a
+ * drop-shadow on the unclipped wrapper, because clip-path would cut a box-shadow.
+ * The height is fixed (viewport-relative, never content-relative), so a new
+ * line can never push the board down.
+ */
 .intercom {
-  position: relative;
+  --chamfer: 14px;
+  --frame: 1.5px;
+  width: 100%;
+  min-width: 0;
+  height: clamp(78px, 10.5dvh, 96px);
+  filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.35)) drop-shadow(0 0 10px rgba(236, 72, 153, 0.18));
+}
+
+.intercom-frame {
+  height: 100%;
+  padding: var(--frame);
+  background: linear-gradient(90deg, #22d3ee 0%, #22d3ee 35%, #a855f7 65%, #ec4899 100%);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    calc(100% - var(--chamfer)) 0,
+    100% var(--chamfer),
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    var(--chamfer) 100%,
+    0 calc(100% - var(--chamfer)),
+    0 var(--chamfer)
+  );
+}
+
+.intercom-screen {
+  --c: calc(var(--chamfer) - 1px);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 14px 7px;
+  clip-path: polygon(
+    var(--c) 0,
+    calc(100% - var(--c)) 0,
+    100% var(--c),
+    100% calc(100% - var(--c)),
+    calc(100% - var(--c)) 100%,
+    var(--c) 100%,
+    0 calc(100% - var(--c)),
+    0 var(--c)
+  );
+  /* Corner brackets (8 thin bars), then a faint scanline wash, then the screen. */
+  background:
+    linear-gradient(#cbd5e1, #cbd5e1) left 9px top 20px / 9px 1.5px no-repeat,
+    linear-gradient(#cbd5e1, #cbd5e1) left 9px top 20px / 1.5px 9px no-repeat,
+    linear-gradient(#cbd5e1, #cbd5e1) right 9px top 20px / 9px 1.5px no-repeat,
+    linear-gradient(#cbd5e1, #cbd5e1) right 9px top 20px / 1.5px 9px no-repeat,
+    linear-gradient(#cbd5e1, #cbd5e1) left 9px bottom 7px / 9px 1.5px no-repeat,
+    linear-gradient(#cbd5e1, #cbd5e1) left 9px bottom 7px / 1.5px 9px no-repeat,
+    linear-gradient(#cbd5e1, #cbd5e1) right 9px bottom 7px / 9px 1.5px no-repeat,
+    linear-gradient(#cbd5e1, #cbd5e1) right 9px bottom 7px / 1.5px 9px no-repeat,
+    repeating-linear-gradient(0deg, rgba(148, 163, 184, 0.04) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #0a1128, #070b1c);
+}
+
+.intercom-head {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  height: 15px;
+}
+
+.intercom-head-side {
   display: flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
-  padding: 8px 12px 8px 14px;
-  border: 1px solid rgba(34, 211, 238, 0.28);
-  border-radius: 12px;
-  background: var(--surface-glass);
-  box-shadow: var(--border-specular), 0 0 14px rgba(34, 211, 238, 0.08);
+}
+
+.intercom-head-side .stamp {
+  padding: 1px;
+  border-width: 1px;
+  border-radius: 4px;
+}
+
+.intercom-head-side .stamp svg {
+  width: 12px;
+  height: 12px;
+}
+
+.intercom-badge {
+  padding: 1px 14px;
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%);
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.22), rgba(236, 72, 153, 0.22));
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 13px;
+  letter-spacing: 0.18em;
+  color: #a5f3fc;
+  white-space: nowrap;
+}
+
+.intercom-live {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   overflow: hidden;
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+  white-space: nowrap;
 }
 
-.intercom::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--neon-cyan);
-  box-shadow: 0 0 8px var(--neon-cyan);
+.intercom-live-tag {
+  color: #f472b6;
 }
 
-.intercom-body {
-  min-width: 0;
-  font-size: 0.8rem;
-  line-height: 1.4;
+.intercom-live-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #f472b6;
+  box-shadow: 0 0 5px #ec4899;
+}
+
+/* Up to 3 lines, clamped; the screen height never depends on the text. */
+.intercom-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  align-self: stretch;
+  overflow: hidden;
+  font-size: clamp(0.7rem, 2.9vw, 0.8rem);
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: 0.02em;
+  color: #86efac;
+  text-shadow: 0 0 6px rgba(52, 211, 153, 0.45);
   overflow-wrap: anywhere;
 }
 
-.intercom-tag {
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--neon-cyan);
+.intercom--alert .intercom-text {
+  color: #f9a8d4;
+  text-shadow: 0 0 6px rgba(236, 72, 153, 0.55);
 }
 
-.intercom-led {
-  color: #e2e8f0;
+.intercom--win .intercom-text {
+  color: #a7f3d0;
+  text-shadow: 0 0 8px rgba(16, 185, 129, 0.65);
+}
+
+.intercom--alert {
+  filter: drop-shadow(0 0 7px rgba(236, 72, 153, 0.5));
+}
+
+.intercom--win {
+  filter: drop-shadow(0 0 7px rgba(16, 185, 129, 0.45)) drop-shadow(0 0 10px rgba(34, 211, 238, 0.25));
+}
+
+/* Very narrow phones: drop the duplicate "INTERCOM //" so LIVE always fits. */
+@media (max-width: 359px) {
+  .intercom-live-prefix {
+    display: none;
+  }
 }
 
 .stamp {
@@ -2146,8 +2330,12 @@ a:focus-visible {
   }
 
   /* The intercom fades in softly, and only when its message really changes. */
-  .intercom-body {
+  .intercom-text {
     animation: intercom-in 320ms ease-out;
+  }
+
+  .intercom-live-dot {
+    animation: pill-pulse 1.6s ease-in-out infinite;
   }
 
   .memo {
@@ -2321,11 +2509,6 @@ a:focus-visible {
 
 /* Short screens (e.g. 360x640): trim chrome padding so the board stays in reach. */
 @media (max-height: 660px) {
-  .intercom {
-    padding-top: 6px;
-    padding-bottom: 6px;
-  }
-
   .skyline-footer {
     padding-top: 5px;
     padding-bottom: 6px;
@@ -2354,7 +2537,7 @@ a:focus-visible {
     grid-column: 2;
   }
 
-  .tab-panel--grid > .board {
+  .tab-panel--grid > .play-stage {
     grid-column: 1;
     grid-row: 1 / span 8;
     margin: 0;
@@ -2365,18 +2548,32 @@ a:focus-visible {
   }
 }
 
+/* Tablets and small desktop windows: a little more room for the board. */
+@media (min-width: 600px) and (max-width: 999px) {
+  .shell {
+    max-width: 560px;
+  }
+}
+
+/*
+ * Desktop: the Intercom + board column takes the play area below the skyline.
+ * 470px is the chrome above and around the board (header, 25dvh skyline cap,
+ * tabs, Intercom), so the whole board stays on screen; capped at 640px.
+ */
 @media (min-width: 1000px) {
-  .tab-panel--grid > .board {
+  .tab-panel--grid > .play-stage {
     justify-self: center;
+    width: min(100%, 640px, max(360px, calc(100vh - 470px)));
+    width: min(100%, 640px, max(360px, calc(100dvh - 470px)));
   }
 }
 
 @media (orientation: landscape) and (max-height: 540px) {
-  .board {
+  .tab-panel--grid > .play-stage {
     width: min(100%, calc(100dvh - 24px));
   }
 
-  .skyline-svg {
-    height: 80px;
+  .skyline--game {
+    height: clamp(96px, 25dvh, 130px);
   }
 }

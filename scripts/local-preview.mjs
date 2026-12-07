@@ -451,6 +451,7 @@ function devMenuHtml(message) {
     ['/dev/time?plusMinutes=-10', 'Clock: 10 min back'],
     ['/dev/time?plusHours=23&plusMinutes=56', 'Clock: jump near midnight (Saboteur cutoff)'],
     ['/dev/time?reset=1', 'Clock: back to real time'],
+    ['/dev/intercom', 'Test Intercom Triggers (all 8, PASS/FAIL + how to try each in /game)'],
     ['/dev/status', 'Status (JSON)'],
     ['/game', 'Open game (control room)'],
     ['/splash', 'Open splash'],
@@ -502,6 +503,113 @@ async function statusSummary() {
     summary.body = s;
   }
   return summary;
+}
+
+// ---------------------------------------------------------------- intercom trigger check
+
+/**
+ * Runs every Intercom trigger through the real engine
+ * (src/client/lib/intercomLines.ts, loaded through Vite) on a simulated clock,
+ * using the same event sequence the game sends. Nothing here is shipped.
+ */
+async function runIntercomChecks() {
+  const lib = await loadModule('/src/client/lib/intercomLines.ts');
+  let t = 1_000_000;
+  const clockNow = () => t;
+  const engine = lib.createIntercomEngine({ now: clockNow });
+  const snake = Array.from({ length: 36 }, (_, i) => {
+    const row = Math.floor(i / 6);
+    return row * 6 + (row % 2 === 0 ? i % 6 : 5 - (i % 6));
+  });
+  const wire = (n) => snake.slice(0, n);
+  const pools = { ...lib.INTERCOM_LINES, SOLVED: Object.values(lib.SOLVED_LINES).flat() };
+  const results = [];
+  const check = (expected, how, variant = null) => {
+    const m = engine.current();
+    const pass =
+      m.trigger === expected && pools[expected].includes(m.text) && m.text.length > 0 && (variant === null || m.variant === variant);
+    results.push({ trigger: expected, how, shown: m.trigger, variant: m.variant, text: m.text, pass });
+  };
+  const wait = (ms) => {
+    t += ms;
+    engine.tick();
+  };
+
+  engine.newBoard({ checkpointCells: snake.slice(30, 35), initialPath: wire(1), completed: false });
+  check('BOOT', 'Board loads (fresh /api/state)');
+  wait(2_000);
+  engine.observePath(wire(2));
+  check('FIRST_MOVE', 'Wire steps off the IN cell');
+  wait(lib.INTERCOM_TIMING.idleMs);
+  check('IDLE_STUCK', `${lib.INTERCOM_TIMING.idleMs / 1000}s without a wire change`);
+  wait(lib.INTERCOM_TIMING.deepStuckMs - lib.INTERCOM_TIMING.idleMs);
+  check('DEEPLY_STUCK', `${lib.INTERCOM_TIMING.deepStuckMs / 1000}s without a wire change`);
+  for (let n = 3; n < lib.PROGRESS_HALF_CELLS; n += 1) engine.observePath(wire(n));
+  wait(2_000);
+  engine.observePath(wire(lib.PROGRESS_HALF_CELLS));
+  check('PROGRESS', `Wire reaches ${lib.PROGRESS_HALF_CELLS}/36 cells`);
+  wait(2_000);
+  engine.observePath(wire(1));
+  check('BACKTRACK', 'CLEAR (wire back to IN)');
+  t += 100;
+  engine.invalidRoute();
+  check('INVALID_ROUTE', '400 INVALID_ROUTE, 0.1s after the last line (overrides the cooldown)');
+  engine.solved(15_000, 'submit');
+  check('SOLVED', '200 solve in 15s (FAST pool)', 'FAST');
+
+  const reloadEngine = lib.createIntercomEngine({ now: clockNow });
+  reloadEngine.newBoard({ checkpointCells: [], initialPath: wire(1), completed: true });
+  const r = reloadEngine.current();
+  results.push({
+    trigger: 'SOLVED',
+    how: 'Reload with a completed /api/state (RELOAD pool, no BOOT first)',
+    shown: r.trigger,
+    variant: r.variant,
+    text: r.text,
+    pass: r.trigger === 'SOLVED' && r.variant === 'RELOAD' && lib.SOLVED_LINES.RELOAD.includes(r.text),
+  });
+
+  const picker = lib.createLinePicker();
+  const a = picker.pick('INVALID_ROUTE', lib.INTERCOM_LINES.INVALID_ROUTE);
+  const b = picker.pick('INVALID_ROUTE', lib.INTERCOM_LINES.INVALID_ROUTE);
+  results.push({ trigger: 'ROTATION', how: 'Same category twice in a row', shown: 'INVALID_ROUTE', variant: null, text: `${a} | ${b}`, pass: a !== b });
+
+  const covered = new Set(results.filter((x) => x.pass).map((x) => x.trigger));
+  const allPass = results.every((x) => x.pass) && lib.INTERCOM_TRIGGERS.every((trigger) => covered.has(trigger));
+  return { allPass, triggers: lib.INTERCOM_TRIGGERS, timing: lib.INTERCOM_TIMING, results };
+}
+
+const INTERCOM_MANUAL_STEPS = [
+  ['BOOT', 'Open /game. The banner shows a boot line before you touch anything.'],
+  ['FIRST_MOVE', 'Drag (or press an arrow key) one cell out of IN.'],
+  ['IDLE_STUCK', 'Stop for 11 seconds.'],
+  ['DEEPLY_STUCK', 'Keep waiting until 25 seconds.'],
+  ['PROGRESS', 'Reach 18/36 cells, or touch 3 numbered nodes.'],
+  ['BACKTRACK', 'Press CLEAR, tap a tile 3+ cells back, or undo 4 times in a row.'],
+  ['INVALID_ROUTE', 'Fill all 36 cells to OUT in the wrong number order and ENERGIZE.'],
+  ['SOLVED', 'Solve it (or use Auto-solve below), then reload /game for the RELOAD line.'],
+];
+
+function intercomPageHtml(report) {
+  const rows = report.results
+    .map(
+      (r) =>
+        `<tr class="${r.pass ? 'ok' : 'bad'}"><td>${r.pass ? 'PASS' : 'FAIL'}</td><td>${esc(r.trigger)}</td><td>${esc(r.how)}</td><td>${esc(r.shown)}${r.variant ? ` / ${esc(r.variant)}` : ''}</td><td>${esc(r.text)}</td></tr>`
+    )
+    .join('');
+  const steps = INTERCOM_MANUAL_STEPS.map(([trigger, how]) => `<li><b>${esc(trigger)}</b>: ${esc(how)}</li>`).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BLACKOUT dev: Intercom triggers</title>
+<style>body{font:15px system-ui;background:#0b0f14;color:#cfe;padding:16px;max-width:960px;margin:auto}
+table{border-collapse:collapse;width:100%;font:13px ui-monospace,monospace}td{border-bottom:1px solid #234;padding:6px;vertical-align:top}
+.ok td:first-child{color:#4ade80;font-weight:700}.bad td:first-child{color:#f87171;font-weight:700}a{color:#7ef}
+.sum{padding:8px;border-radius:6px;background:${report.allPass ? '#123d2a' : '#4a1520'}}</style></head>
+<body><h1>Test Intercom Triggers</h1>
+<p class="sum">${report.allPass ? 'ALL TRIGGERS FIRED' : 'SOME TRIGGERS FAILED'}: ${report.results.filter((r) => r.pass).length}/${report.results.length} checks passed. Engine: src/client/lib/intercomLines.ts (live source), simulated clock.</p>
+<table><tr><td></td><td>Trigger</td><td>Event</td><td>Shown</td><td>Line</td></tr>${rows}</table>
+<h2>Try them in the real game</h2><ol>${steps}</ol>
+<p><a href="/dev/reset?go=game">Reset and open /game</a> · <a href="/dev/autosolve?seconds=15">Auto-solve in 15s</a>, then reload /game · <a href="/dev/intercom.json">JSON</a> · <a href="/dev">Back to /dev</a></p>
+</body></html>`;
 }
 
 async function handleDev(req, res, url) {
@@ -578,6 +686,30 @@ async function handleDev(req, res, url) {
       });
     }
     return finish(`Auto-solved today as local_operator: ${JSON.stringify(r.json.status)} in ${r.json.elapsedMs} ms. [${r.json.solveCallout.badge}] ${r.json.solveCallout.line}`);
+  }
+
+  if (sub === '/dev/intercom' || sub === '/dev/intercom.json') {
+    const report = await runIntercomChecks();
+    if (sub.endsWith('.json')) {
+      return send(res, report.allPass ? 200 : 500, JSON.stringify(report, null, 2), {
+        'Content-Type': 'application/json; charset=utf-8',
+      });
+    }
+    return sendHtml(res, 200, intercomPageHtml(report));
+  }
+
+  if (sub === '/dev/route') {
+    // DEV ONLY spoiler: today's verified route, used by browser automation to drive the real /game.
+    const utcDate = time.toUtcDateString(now());
+    const banked = puzzleLib.getPuzzleForUtcDate(utcDate);
+    const route = puzzleLib.solvePuzzle(banked.basePuzzle).solutions[0];
+    if (route === undefined) return sendText(res, 500, 'Solver found no route for today.');
+    const keys = [];
+    for (let i = 1; i < route.length; i += 1) {
+      const d = route[i] - route[i - 1];
+      keys.push(d === 1 ? 'ArrowRight' : d === -1 ? 'ArrowLeft' : d === 6 ? 'ArrowDown' : 'ArrowUp');
+    }
+    return send(res, 200, JSON.stringify({ utcDate, route, keys }), { 'Content-Type': 'application/json; charset=utf-8' });
   }
 
   return sendText(res, 404, 'Unknown dev endpoint. See /dev');

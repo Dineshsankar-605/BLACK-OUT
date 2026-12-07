@@ -255,13 +255,14 @@ const BEAMS: readonly { x: number; lean: number; tone: 'cyan' | 'magenta' }[] = 
   { x: 610, lean: 64, tone: 'magenta' },
 ];
 
-type StageLook = { pill: string; horizon: string; horizonOpacity: number; skyBottom: string };
+/** Sky stops follow the 4-stage reference: dusky indigo, orange dawn glow, violet-blue grid, magenta neon. */
+type StageLook = { pill: string; horizon: string; horizonOpacity: number; skyTop: string; skyMid: string; skyBottom: string };
 
 const STAGE_LOOK: Record<CityStageCode, StageLook> = {
-  CITY_OFFLINE: { pill: 'crimson', horizon: '#4338CA', horizonOpacity: 0.22, skyBottom: '#0E1230' },
-  EMERGENCY_POWER: { pill: 'amber', horizon: '#F59E0B', horizonOpacity: 0.42, skyBottom: '#2A1A2E' },
-  MAIN_GRID: { pill: 'cyan', horizon: '#22D3EE', horizonOpacity: 0.5, skyBottom: '#0C2A4A' },
-  CITY_ILLUMINATED: { pill: 'emerald', horizon: '#EC4899', horizonOpacity: 0.62, skyBottom: '#2A1450' },
+  CITY_OFFLINE: { pill: 'crimson', horizon: '#6366F1', horizonOpacity: 0.3, skyTop: '#0B0A22', skyMid: '#1B1744', skyBottom: '#3A2F6E' },
+  EMERGENCY_POWER: { pill: 'amber', horizon: '#F97316', horizonOpacity: 0.6, skyTop: '#0A0E26', skyMid: '#1F1B3D', skyBottom: '#7C2D12' },
+  MAIN_GRID: { pill: 'cyan', horizon: '#22D3EE', horizonOpacity: 0.5, skyTop: '#1A0F5C', skyMid: '#3B1D8F', skyBottom: '#1D4ED8' },
+  CITY_ILLUMINATED: { pill: 'emerald', horizon: '#EC4899', horizonOpacity: 0.62, skyTop: '#2A0E63', skyMid: '#6B21A8', skyBottom: '#A21CAF' },
 };
 
 const STAGE_CLASS: Record<CityStageCode, string> = {
@@ -332,8 +333,8 @@ function CitySkylineView({ city, variant = 'game', utcDate }: SkylineProps) {
       >
         <defs>
           <linearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#040610" />
-            <stop offset="0.55" stopColor="#0B122C" />
+            <stop offset="0" stopColor={look.skyTop} />
+            <stop offset="0.55" stopColor={look.skyMid} />
             <stop offset="1" stopColor={look.skyBottom} />
           </linearGradient>
           <radialGradient id={`${id}-mist`} cx="0.5" cy="0.5" r="0.5">
@@ -352,6 +353,12 @@ function CitySkylineView({ city, variant = 'game', utcDate }: SkylineProps) {
           <linearGradient id={`${id}-beam-magenta`} x1="0" y1="1" x2="0" y2="0">
             <stop offset="0" stopColor="#EC4899" stopOpacity="1" />
             <stop offset="1" stopColor="#EC4899" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id={`${id}-water`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#22D3EE" />
+            <stop offset="0.35" stopColor="#EC4899" />
+            <stop offset="0.65" stopColor="#FBBF24" />
+            <stop offset="1" stopColor="#22D3EE" />
           </linearGradient>
           <linearGradient id={`${id}-ground`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#070A1A" />
@@ -436,6 +443,8 @@ function CitySkylineView({ city, variant = 'game', utcDate }: SkylineProps) {
         {/* Ground */}
         <rect x="0" y={GROUND} width={WIDTH} height={HEIGHT - GROUND} fill={`url(#${id}-ground)`} />
         <rect className="sky-street" x="0" y={GROUND} width={WIDTH} height={1.2} />
+        {/* Stage 4: neon reflections on the waterline. */}
+        <rect className="sky-water" x="0" y={GROUND + 2} width={WIDTH} height={HEIGHT - GROUND - 2} fill={`url(#${id}-water)`} />
 
         {/* 4. Pylons and power lines */}
         <g className="sky-pylons" fill="none" strokeLinejoin="round">

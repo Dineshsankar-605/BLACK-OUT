@@ -11,8 +11,8 @@ import type { BoardPhase, SeamFlash } from './components/GridBoard';
 import { DECOY_RULE, HowToPlayModal } from './components/HowToPlayModal';
 import { IncidentMemo } from './components/IncidentMemo';
 import type { MemoData } from './components/IncidentMemo';
-import { IntercomBar } from './components/IntercomBar';
-import type { IntercomStamp } from './components/IntercomBar';
+import { LiveIntercom } from './components/LiveIntercom';
+import { createIntercomEngine } from './lib/intercomLines';
 import { LeaderboardPanel } from './components/LeaderboardPanel';
 import { SaboteurPanel } from './components/SaboteurPanel';
 import { YesterdayReportPanel } from './components/YesterdayReportPanel';
@@ -172,6 +172,8 @@ export function App() {
   const [selecting, setSelecting] = useState(false);
   const [saboteurError, setSaboteurError] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  /** Reactive Intercom. Created once; lives outside React state so drawing never re-renders the app for it. */
+  const [intercom] = useState(() => createIntercomEngine());
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
   const [quickKey, setQuickKey] = useState<QuickKeyState>(() =>
     readStorageFlag(QUICKKEY_STORAGE_KEY) ? 'gone' : 'visible'
@@ -255,6 +257,7 @@ export function App() {
     setState(next);
     setAnchor({ serverNowMs: next.serverNowMs, perfMs: performance.now() });
     const key = `${next.utcDate}:${next.puzzle.puzzleId}`;
+    const alreadySolved = next.player?.completed === true;
     if (boardKeyRef.current !== key) {
       boardKeyRef.current = key;
       const initial = createInitialPath(next.puzzle);
@@ -265,8 +268,17 @@ export function App() {
       setFaultFlash(false);
       setStartError(null);
       setActionError(null);
+      // BOOT line, or the RELOAD victory line when this board was already solved.
+      intercom.newBoard({
+        checkpointCells: next.puzzle.checkpoints.map((checkpoint) => checkpoint.cell),
+        initialPath: initial,
+        completed: alreadySolved,
+      });
+    } else if (alreadySolved) {
+      // Solved elsewhere (another tab, dev autosolve). No-op if this tab already announced it.
+      intercom.solved(null, 'reload');
     }
-  }, []);
+  }, [intercom]);
 
   /**
    * Fetches state. Starting a new fetch cancels the previous one, and a reply
@@ -360,8 +372,10 @@ export function App() {
         if (update.path.length > previousLength) soundEngine.playStep(update.path.length);
         else soundEngine.playUndo();
         if (update.path.length >= QUICKKEY_AUTO_DISMISS_PATH_LENGTH) dismissQuickKey();
+        intercom.observePath(update.path);
       }
       if (update.blockedEdge !== null) {
+        intercom.activity();
         soundEngine.playBreakerHit();
         flashToken.current += 1;
         const token = flashToken.current;
@@ -369,7 +383,7 @@ export function App() {
         later(() => setFlash((current) => (current !== null && current.token === token ? null : current)), 300);
       }
     },
-    [later, dismissQuickKey]
+    [later, dismissQuickKey, intercom]
   );
 
   const onStepToCell = useCallback(
@@ -405,6 +419,7 @@ export function App() {
     setSubmitting(false);
     if (result.ok) {
       soundEngine.playSolved();
+      intercom.solved(result.data.elapsedMs, 'submit');
       setSubmitResult(result.data);
       setRouteFault(null);
       await reload();
@@ -412,6 +427,7 @@ export function App() {
     }
     const error = result.error;
     if (error.kind === 'invalid_route') {
+      intercom.invalidRoute();
       soundEngine.playFault();
       setRouteFault(error.reason);
       setFaultFlash(true);
@@ -421,7 +437,7 @@ export function App() {
     } else {
       setActionError(describeFailure(error));
     }
-  }, [state, canSubmit, reload, handleRollover, later]);
+  }, [state, canSubmit, reload, handleRollover, later, intercom]);
 
   const onSubmit = useCallback((): void => {
     void submit();
@@ -491,9 +507,6 @@ export function App() {
 
   const player = state.player;
   const phase: BoardPhase = completed ? 'verified' : faultFlash ? 'fault' : connected ? 'connected' : 'routing';
-  const rank = player?.rank ?? submitResult?.rank ?? null;
-  const stamp: IntercomStamp = completed && rank === 1 ? 'RANK_1' : state.city.code;
-  const intercomMessage = state.intercom;
   const memo = completed ? buildMemo(state, submitResult) : null;
   const cta = energizeCopy({
     authenticated: state.authenticated,
@@ -548,7 +561,6 @@ export function App() {
           </div>
         </div>
         <CitySkyline city={state.city} utcDate={state.utcDate} />
-        <IntercomBar message={intercomMessage} stamp={stamp} />
       </header>
 
       {banner !== null && (
@@ -628,56 +640,60 @@ export function App() {
             </div>
           )}
 
-          <GridBoard
-            puzzle={puzzle}
-            path={path}
-            phase={phase}
-            locked={completed || helpOpen}
-            flash={flash}
-            onStepToCell={onStepToCell}
-            onRewindToCell={onRewindToCell}
-            onDirection={onDirection}
-            onUndo={onUndo}
-            onClear={onClear}
-            onSubmit={onSubmit}
-          />
+          {/* One shared width: the Intercom's edges line up exactly with the board's. */}
+          <div className="play-stage">
+            <LiveIntercom engine={intercom} active={!helpOpen} />
+            <GridBoard
+              puzzle={puzzle}
+              path={path}
+              phase={phase}
+              locked={completed || helpOpen}
+              flash={flash}
+              onStepToCell={onStepToCell}
+              onRewindToCell={onRewindToCell}
+              onDirection={onDirection}
+              onUndo={onUndo}
+              onClear={onClear}
+              onSubmit={onSubmit}
+            />
 
-          {routeFault !== null && (
-            <p className="banner banner--fault mono" role="alert">
-              {describeRouteFault(routeFault)}
-            </p>
-          )}
-          {actionError !== null && (
-            <p className="banner banner--fault mono" role="alert">
-              {actionError}
-            </p>
-          )}
+            {routeFault !== null && (
+              <p className="banner banner--fault mono" role="alert">
+                {describeRouteFault(routeFault)}
+              </p>
+            )}
+            {actionError !== null && (
+              <p className="banner banner--fault mono" role="alert">
+                {actionError}
+              </p>
+            )}
 
-          <div className="actions">
-            <div className="actions-row">
-              <button type="button" className="btn btn--undo" disabled={completed || path.length <= 1} onClick={onUndo}>
-                UNDO
-              </button>
+            <div className="actions">
+              <div className="actions-row">
+                <button type="button" className="btn btn--undo" disabled={completed || path.length <= 1} onClick={onUndo}>
+                  UNDO
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--clear"
+                  disabled={completed || path.length <= 1}
+                  onClick={onClear}
+                  title="Clears your wire only. The official clock keeps running."
+                >
+                  CLEAR
+                </button>
+              </div>
               <button
                 type="button"
-                className="btn btn--clear"
-                disabled={completed || path.length <= 1}
-                onClick={onClear}
-                title="Clears your wire only. The official clock keeps running."
+                className={`btn btn--energize${canSubmit ? ' btn--ready' : ''}${completed ? ' btn--verified' : ''}`}
+                disabled={!canSubmit}
+                onClick={onSubmit}
               >
-                CLEAR
+                <span className="energize-title">{cta.title}</span>
+                {cta.status !== null && <span className="energize-status mono tnum">{cta.status}</span>}
               </button>
+              <p className="micro mono">CLEAR KEEPS THE CLOCK RUNNING</p>
             </div>
-            <button
-              type="button"
-              className={`btn btn--energize${canSubmit ? ' btn--ready' : ''}${completed ? ' btn--verified' : ''}`}
-              disabled={!canSubmit}
-              onClick={onSubmit}
-            >
-              <span className="energize-title">{cta.title}</span>
-              {cta.status !== null && <span className="energize-status mono tnum">{cta.status}</span>}
-            </button>
-            <p className="micro mono">CLEAR KEEPS THE CLOCK RUNNING</p>
           </div>
 
           {memo !== null && (

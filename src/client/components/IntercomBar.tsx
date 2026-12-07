@@ -81,26 +81,53 @@ function Stamp({ kind }: StampProps) {
 }
 
 type IntercomBarProps = {
-  /** Predefined, deterministic copy from the server. */
   message: string;
-  stamp: IntercomStamp;
+  /** Optional reaction stamp (the splash card shows one; the game banner does not). */
+  stamp?: IntercomStamp;
+  /** Which trigger produced the line. Drives the text tone and is exposed for tests. */
+  trigger?: string;
+  /** Victory pool, when the trigger is SOLVED. */
+  variant?: string | null;
 };
 
-function IntercomBarView({ message, stamp }: IntercomBarProps) {
+function toneFor(trigger: string | undefined): 'alert' | 'win' | 'live' {
+  if (trigger === 'INVALID_ROUTE') return 'alert';
+  if (trigger === 'SOLVED') return 'win';
+  return 'live';
+}
+
+function IntercomBarView({ message, stamp, trigger, variant }: IntercomBarProps) {
   return (
-    <div className="intercom" role="status" aria-live="polite">
-      {/* Keyed by stamp and message: a calm inline fade plays only when they really change. */}
-      <Stamp key={stamp} kind={stamp} />
-      <p key={message} className="intercom-body">
-        <span className="intercom-tag mono">INTERCOM //</span> <span className="intercom-led">{message}</span>
-      </p>
+    <div
+      className={`intercom intercom--${toneFor(trigger)}`}
+      role="status"
+      aria-live="polite"
+      data-trigger={trigger}
+      data-variant={variant ?? undefined}
+    >
+      <div className="intercom-frame">
+        <div className="intercom-screen">
+          <div className="intercom-head">
+            <span className="intercom-head-side">{stamp !== undefined && <Stamp key={stamp} kind={stamp} />}</span>
+            <span className="intercom-badge mono">INTERCOM</span>
+            <span className="intercom-live mono" aria-hidden="true">
+              <span className="intercom-live-prefix">INTERCOM // </span>
+              <span className="intercom-live-tag">LIVE</span>
+              <span className="intercom-live-dot" />
+            </span>
+          </div>
+          {/* Keyed by the line: a calm fade plays only when it really changes. */}
+          <p key={message} className="intercom-text mono">
+            {message}
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
 
 /**
- * LED-style readout strip paired with a reaction stamp. Purely passive: it is
- * never a dialog, popup or toast, and memoization means it does nothing while
- * the player draws.
+ * Slim chamfered Intercom banner. Purely passive: never a dialog, popup or
+ * toast. Its height is fixed by CSS, so swapping lines never moves the board.
  */
 export const IntercomBar = memo(IntercomBarView);
