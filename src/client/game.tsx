@@ -4,11 +4,11 @@ import { createRoot } from 'react-dom/client';
 import type { StateResponse, SubmitSuccessResponse } from '../shared/gameApi';
 import type { ValidationErrorCode } from '../shared/puzzle';
 import { fetchState, selectSaboteurCandidate, startRun, submitRoute } from './api/client';
-import { CitySkyline } from './components/CitySkyline';
+import { CitySkyline, StagePill } from './components/CitySkyline';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GridBoard } from './components/GridBoard';
 import type { BoardPhase, SeamFlash } from './components/GridBoard';
-import { HowToPlayModal } from './components/HowToPlayModal';
+import { DECOY_RULE, HowToPlayModal } from './components/HowToPlayModal';
 import { IncidentMemo } from './components/IncidentMemo';
 import type { MemoData } from './components/IncidentMemo';
 import { IntercomBar } from './components/IntercomBar';
@@ -116,24 +116,35 @@ function buildMemo(state: StateResponse, result: SubmitSuccessResponse | null): 
   return null;
 }
 
-function energizeStatus(args: {
+type EnergizeCopy = { title: string; status: string | null };
+
+/** Two-line copy for the primary button. */
+function energizeCopy(args: {
   authenticated: boolean;
   completed: boolean;
   submitting: boolean;
   pathLength: number;
+  atOut: boolean;
   connected: boolean;
-}): string {
-  if (args.completed) return 'GRID VERIFIED';
-  if (!args.authenticated) return 'SIGN IN TO ENERGIZE';
-  if (args.submitting) return 'VERIFYING CIRCUIT…';
-  if (args.pathLength < 36) return 'ROUTE ALL 36 CELLS';
-  if (!args.connected) return 'FINISH AT OUT TERMINAL';
-  return 'CIRCUIT CLOSED. READY TO ENERGIZE';
+}): EnergizeCopy {
+  const title = 'ENERGIZE GRID';
+  if (args.completed) return { title: 'GRID VERIFIED', status: null };
+  if (!args.authenticated) return { title, status: 'SIGN IN TO ENERGIZE' };
+  if (args.submitting) return { title, status: 'VERIFYING CIRCUIT…' };
+  if (args.connected) return { title, status: 'CIRCUIT LOCKED — ENGAGE' };
+  if (args.atOut && args.pathLength < 36) return { title, status: `${36 - args.pathLength} CELLS UNPOWERED — FILL ALL 36` };
+  if (args.pathLength >= 36) return { title, status: 'FINISH AT OUT TERMINAL' };
+  return { title, status: 'ROUTE ALL 36 CELLS' };
+}
+
+/** "2026-12-07" → "12-07" for the compact header chip. */
+function shortDate(utcDate: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(utcDate) ? utcDate.slice(5) : utcDate;
 }
 
 function SpeakerIcon({ muted }: { muted: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 9v6h4l5 4V5L8 9H4z" />
       {muted ? <path d="M17 9l5 6M22 9l-5 6" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
     </svg>
@@ -458,9 +469,9 @@ export function App() {
   if (state === null || puzzle === null) {
     return (
       <main className="shell shell--center">
-        <h1 className="title-plate">
-          <span className="title-main">BLACKOUT</span>
-          <span className="title-sub">THE GRID IS LYING</span>
+        <h1 className="brand brand--hero">
+          <span className="brand-main">BLACKOUT</span>
+          <span className="brand-sub">THE GRID IS LYING</span>
         </h1>
         {loadError === null ? (
           <p className="mono loading">ESTABLISHING LINK TO THE GRID…</p>
@@ -484,6 +495,14 @@ export function App() {
   const stamp: IntercomStamp = completed && rank === 1 ? 'RANK_1' : state.city.code;
   const intercomMessage = state.intercom;
   const memo = completed ? buildMemo(state, submitResult) : null;
+  const cta = energizeCopy({
+    authenticated: state.authenticated,
+    completed,
+    submitting,
+    pathLength: path.length,
+    atOut: path[path.length - 1] === puzzle.end,
+    connected,
+  });
   const frozenMs = player !== null && player.completed ? player.elapsedMs : submitResult !== null ? submitResult.elapsedMs : null;
   const report =
     memo === null
@@ -502,11 +521,16 @@ export function App() {
     <main className="shell">
       <header className="header">
         <div className="topbar">
-          <h1 className="title-plate title-plate--small">
-            <span className="title-main">BLACKOUT</span>
-            <span className="title-sub">THE GRID IS LYING</span>
-            <span className="date-badge mono tnum">SHIFT {state.utcDate} UTC</span>
+          <h1 className="brand">
+            <span className="brand-main">BLACKOUT</span>
+            <span className="brand-sub">THE GRID IS LYING</span>
           </h1>
+          <div className="topbar-status">
+            <StagePill city={state.city} />
+            <span className="date-chip mono tnum" title={`Shift ${state.utcDate} UTC`}>
+              {shortDate(state.utcDate)}
+            </span>
+          </div>
           <div className="controls">
             <button type="button" className="icon-btn mono" aria-label="How to play" title="How to play" onClick={openHelp}>
               ?
@@ -523,7 +547,7 @@ export function App() {
             </button>
           </div>
         </div>
-        <CitySkyline city={state.city} />
+        <CitySkyline city={state.city} utcDate={state.utcDate} />
         <IntercomBar message={intercomMessage} stamp={stamp} />
       </header>
 
@@ -580,31 +604,25 @@ export function App() {
               frozenMs={frozenMs}
               preview={!state.authenticated}
             />
-            <span className="cells mono tnum">CELLS {path.length}/36</span>
-            <div className="telemetry-buttons">
-              <button type="button" className="btn btn--ghost" disabled={completed || path.length <= 1} onClick={onUndo}>
-                UNDO
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost"
-                disabled={completed || path.length <= 1}
-                onClick={onClear}
-                title="Clears your wire only. The official clock keeps running."
-              >
-                CLEAR
-              </button>
+            <div className="cells">
+              <span className="cells-label mono">CELLS</span>
+              <span className="cells-value mono tnum">
+                {path.length}
+                <span className="cells-total">/36</span>
+              </span>
             </div>
-            <span className="micro mono">CLEAR KEEPS THE CLOCK RUNNING</span>
           </div>
 
           <p className="rule-strip mono">{RULE_STRIP}</p>
           {quickKey !== 'gone' && (
             <div className={`quickkey${quickKey === 'fading' ? ' quickkey--fading' : ''}`}>
-              <span className="chip chip--pass mono">Bright edge = pass</span>
-              <span className="chip chip--block mono">Dull × = blocked</span>
-              <span className="chip chip--fake mono">2 matching #s = 1 fake</span>
-              <button type="button" className="btn btn--ghost quickkey-dismiss" onClick={dismissQuickKey}>
+              <div className="quickkey-chips">
+                <span className="chip chip--pass mono">Bright edge = pass</span>
+                <span className="chip chip--block mono">Dull × = blocked</span>
+                <span className="chip chip--fake mono">2 matching #s = 1 fake</span>
+              </div>
+              <p className="quickkey-rule">{DECOY_RULE}</p>
+              <button type="button" className="btn btn--ghost btn--tiny quickkey-dismiss" onClick={dismissQuickKey}>
                 Got it
               </button>
             </div>
@@ -635,24 +653,31 @@ export function App() {
             </p>
           )}
 
-          <div className="energize">
+          <div className="actions">
+            <div className="actions-row">
+              <button type="button" className="btn btn--undo" disabled={completed || path.length <= 1} onClick={onUndo}>
+                UNDO
+              </button>
+              <button
+                type="button"
+                className="btn btn--clear"
+                disabled={completed || path.length <= 1}
+                onClick={onClear}
+                title="Clears your wire only. The official clock keeps running."
+              >
+                CLEAR
+              </button>
+            </div>
             <button
               type="button"
-              className={`btn btn--energize${canSubmit ? ' btn--ready' : ''}`}
+              className={`btn btn--energize${canSubmit ? ' btn--ready' : ''}${completed ? ' btn--verified' : ''}`}
               disabled={!canSubmit}
               onClick={onSubmit}
             >
-              [ ENERGIZE GRID ]
+              <span className="energize-title">{cta.title}</span>
+              {cta.status !== null && <span className="energize-status mono tnum">{cta.status}</span>}
             </button>
-            <p className="energize-status mono">
-              {energizeStatus({
-                authenticated: state.authenticated,
-                completed,
-                submitting,
-                pathLength: path.length,
-                connected,
-              })}
-            </p>
+            <p className="micro mono">CLEAR KEEPS THE CLOCK RUNNING</p>
           </div>
 
           {memo !== null && (

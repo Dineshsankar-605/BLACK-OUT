@@ -6,10 +6,10 @@ import type { SolveCallout } from '../../shared/community';
 import type { SaboteurState, StateResponse } from '../../shared/gameApi';
 import type { PublicPuzzle, SaboteurOption } from '../../shared/puzzle';
 import { REQUEST_TIMEOUT_MS, fetchState, selectSaboteurCandidate, startRun, submitRoute } from '../api/client';
-import { CitySkyline } from '../components/CitySkyline';
+import { CitySkyline, StagePill } from '../components/CitySkyline';
 import { ErrorBoundary, ErrorFallback } from '../components/ErrorBoundary';
 import { GridBoard } from '../components/GridBoard';
-import { HowToPlayModal } from '../components/HowToPlayModal';
+import { DECOY_RULE, HowToPlayModal } from '../components/HowToPlayModal';
 import { IncidentMemo } from '../components/IncidentMemo';
 import { IntercomBar } from '../components/IntercomBar';
 import type { IntercomStamp } from '../components/IntercomBar';
@@ -952,19 +952,43 @@ describe('render smoke: other components', () => {
       [5, 'MAIN GRID', 'stage-pill--cyan'],
       [15, 'CITY ILLUMINATED', 'stage-pill--emerald'],
     ];
-    for (const [solvers, label, pill] of expectations) {
+    expectations.forEach(([solvers, label, pill], index) => {
       const city = computeCityRestoration(solvers);
-      const full = renderToStaticMarkup(createElement(CitySkyline, { city }));
+      const full = renderToStaticMarkup(createElement(CitySkyline, { city, utcDate: '2026-12-07' }));
       expect(full).toContain(label);
-      expect(full).toContain(pill);
+      expect(full).toContain(`sky--s${index + 1}`);
       expect(full).toContain('class="progress-fill"');
-      expect(full).not.toContain('<filter');
-      expect(full).not.toMatch(/https?:|<image/i);
-      const compact = renderToStaticMarkup(createElement(CitySkyline, { city, compact: true }));
-      expect(compact).toContain('skyline--compact');
-      expect(compact).not.toContain('progress-fill');
-    }
-    expect(renderToStaticMarkup(createElement(CitySkyline, { city: computeCityRestoration(2) }))).toContain('width:40%');
+      expect(full).toContain('12-07 UTC · ');
+      // At most one lightweight glow filter, and nothing external.
+      expect((full.match(/<filter/g) ?? []).length).toBeLessThanOrEqual(1);
+      expect(full).toContain('stdDeviation="2"');
+      expect(full).not.toMatch(/https?:|<image|xlink:href/i);
+      // Every layer is present in every stage; CSS fades them by stage.
+      for (const layer of ['sky-mist', 'sky-far', 'sky-beacons', 'sky-mid', 'win win--amber', 'win win--cyan', 'win win--magenta', 'win win--gold', 'sky-pylons', 'cable cable--upper', 'cable cable--lower', 'sky-beams']) {
+        expect(full).toContain(`class="${layer}`);
+      }
+      expect(full).toContain('viewBox="0 0 800 180"');
+      expect(full).toContain('preserveAspectRatio="xMidYMax slice"');
+
+      const pillHtml = renderToStaticMarkup(createElement(StagePill, { city }));
+      expect(pillHtml).toContain(pill);
+      expect(pillHtml).toContain(label);
+
+      const splash = renderToStaticMarkup(createElement(CitySkyline, { city, variant: 'splash' }));
+      expect(splash).toContain('skyline--splash');
+      expect(splash).not.toContain('progress-fill');
+      expect(splash).not.toContain('skyline-date');
+    });
+    // Four lattice pylons, each with two insulator crossarms.
+    const stageOne = renderToStaticMarkup(createElement(CitySkyline, { city: computeCityRestoration(0) }));
+    expect((stageOne.match(/class="beacon"/g) ?? []).length).toBeGreaterThanOrEqual(4);
+    const day1 = renderToStaticMarkup(createElement(CitySkyline, { city: computeCityRestoration(2) }));
+    expect(day1).toContain('width:40%');
+    expect(day1).toContain('2/5 TO NEXT STAGE · FULL POWER: 10 (DAY 1 BASELINE)');
+    expect(renderToStaticMarkup(createElement(CitySkyline, { city: computeCityRestoration(10, 50) }))).toContain(
+      '10/18 TO NEXT STAGE · FULL POWER: 40 (80% OF YESTERDAY)'
+    );
+    expect(renderToStaticMarkup(createElement(CitySkyline, { city: computeCityRestoration(15) }))).toContain('FULL POWER RESTORED');
   });
 
   it('renders every IntercomBar stamp as a passive status strip', () => {
@@ -972,6 +996,7 @@ describe('render smoke: other components', () => {
     for (const stamp of kinds) {
       const html = renderToStaticMarkup(createElement(IntercomBar, { message: 'This is fine.', stamp }));
       expect(html).toContain('This is fine.');
+      expect(html).toContain('INTERCOM //');
       expect(html).toContain('role="status"');
       expect(html).toContain('aria-live="polite"');
       expect(html).not.toMatch(/role="(dialog|alertdialog|alert)"|aria-modal/);
@@ -1000,7 +1025,22 @@ describe('render smoke: other components', () => {
     expect(html.replace(/&#x27;/g, "'")).toContain(callout.line.replace(/&/g, '&amp;'));
     expect(html).toContain('[ COPY SHIFT REPORT ]');
     expect(html).not.toContain('<textarea');
-    expect(html).not.toMatch(/verdict|vote|SYSTEM INTERCOM/i);
+    // No duplicate intercom strip inside the memo: the top IntercomBar is the only one.
+    expect(html).not.toMatch(/verdict|vote|SYSTEM INTERCOM|INTERCOM \/\/|class="intercom/i);
+    expect((html.match(/class="memo-stat"/g) ?? []).length).toBe(3);
+    expect(html).toContain('OFFICIAL TIME');
+    expect(html).toContain('#1 <span class="memo-dim">OF 3</span>');
+    expect(html).toContain('TODAY&#x27;S AVG TIME');
+    expect(html).toContain('⚡ 17.5S FASTER THAN AVG');
+
+    const opening = renderToStaticMarkup(
+      createElement(IncidentMemo, {
+        memo: { elapsedMs: 42_500, rank: 1, totalSolvers: 1, averageElapsedMs: 42_500, city: computeCityRestoration(1), callout },
+        report: 'r',
+        onUiSound: noop,
+      })
+    );
+    expect(opening).toContain('⚡ OPENING BENCHMARK SET');
     expect(html).not.toMatch(/role="(dialog|alertdialog|alert)"|aria-modal/);
 
     const unknownAverage = renderToStaticMarkup(
@@ -1035,6 +1075,8 @@ describe('render smoke: other components', () => {
       createElement(YesterdayReportPanel, { report: sampleState.yesterdayReport })
     );
     expect(empty).toContain('NO INCIDENT DATA');
+    expect(empty).toContain('No prior shift yet — today’s stats unlock tomorrow at 00:00 UTC.');
+    expect(empty).not.toContain('report-tile');
     const filled = renderToStaticMarkup(
       createElement(YesterdayReportPanel, {
         report: {
@@ -1055,6 +1097,9 @@ describe('render smoke: other components', () => {
     expect(filled).toContain('night_shift_01 · 00:38.4');
     expect(filled).toContain('armed by night_shift_01');
     expect(filled).toContain('F in the chat');
+    for (const tile of ['TOTAL SOLVERS', '#1 CHAMPION', 'AVERAGE SOLVE TIME', 'THE SABOTEUR&#x27;S FAKE NODE']) expect(filled).toContain(tile);
+    expect(filled).toContain('report-tile--reveal');
+    expect(filled).not.toContain('class="intercom');
     expect(filled).not.toMatch(/verdict|vote/i);
     const auto = renderToStaticMarkup(
       createElement(YesterdayReportPanel, {
@@ -1092,6 +1137,11 @@ describe('render smoke: other components', () => {
     expect(viewer).toContain('01:55:00');
     expect(viewer).not.toContain('class="option');
     expect(viewer).not.toContain('GRID-99');
+    // The three-step midnight handoff is visible to everyone.
+    expect((viewer.match(/<li class="handoff-step"/g) ?? []).length).toBe(3);
+    for (const text of ['>01<', '>02<', '>03<', 'WIN #1 BY 00:00 UTC', 'PICK BEFORE 23:55 UTC NEXT DAY', 'AUTO-FALLBACK GUARANTEE', 'AUTO-SABOTEUR arms the grid']) {
+      expect(viewer).toContain(text);
+    }
     const champion = render({
       ...open,
       isCurrentUserChampion: true,
@@ -1111,6 +1161,9 @@ describe('render smoke: other components', () => {
     expect((html.match(/<svg[^>]*class="howto-art"/g) ?? []).length).toBe(3);
     expect(html).toContain('GOT IT');
     expect(html).toContain('1 → 2 → 3 → 4');
+    expect(html).toContain('Still wire through the fake tile — just ignore its number.');
+    expect(html).toContain(DECOY_RULE);
+    expect(html).toContain('aria-label="Close how to play"');
     expect(renderToStaticMarkup(createElement(HowToPlayModal, { open: false, onClose: noop }))).toBe('');
   });
 

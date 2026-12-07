@@ -73,7 +73,7 @@ function Stamp({ kind }: StampProps) {
   const stamp = STAMPS[kind];
   return (
     <span className={`stamp stamp--${stamp.tone}`} title={stamp.label}>
-      <svg viewBox="0 0 48 48" width="40" height="40" role="img" aria-label={stamp.label} stroke="currentColor" strokeWidth="2.4">
+      <svg viewBox="0 0 48 48" width="26" height="26" role="img" aria-label={stamp.label} stroke="currentColor" strokeWidth="2.8">
         {stamp.art}
       </svg>
     </span>
@@ -91,12 +91,9 @@ function IntercomBarView({ message, stamp }: IntercomBarProps) {
     <div className="intercom" role="status" aria-live="polite">
       {/* Keyed by stamp and message: a calm inline fade plays only when they really change. */}
       <Stamp key={stamp} kind={stamp} />
-      <div className="intercom-body">
-        <span className="intercom-tag mono">SYSTEM INTERCOM</span>
-        <p key={message} className="intercom-led mono">
-          {message}
-        </p>
-      </div>
+      <p key={message} className="intercom-body">
+        <span className="intercom-tag mono">INTERCOM //</span> <span className="intercom-led">{message}</span>
+      </p>
     </div>
   );
 }
