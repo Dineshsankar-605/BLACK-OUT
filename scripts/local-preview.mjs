@@ -119,6 +119,11 @@ function createMemoryRedis() {
     async hGet(key, field) {
       return hashes.get(key)?.get(field);
     },
+    async hSet(key, fields) {
+      const h = hashOf(key);
+      for (const [field, value] of Object.entries(fields)) h.set(field, value);
+      return Object.keys(fields).length;
+    },
     async hSetNX(key, field, value) {
       const h = hashOf(key);
       if (h.has(field)) return 0;
@@ -691,7 +696,9 @@ async function handleDev(req, res, url) {
     const solved = puzzleLib.solvePuzzle(banked.basePuzzle);
     const route = solved.solutions[0];
     if (route === undefined) return sendText(res, 500, 'Solver found no route for today.');
-    await redis.hSetNX(keys.startsKey(utcDate), LOCAL_USER.userId, String(nowMs - seconds * 1000));
+    // Overwrite (not hSetNX): an open /game tab has usually started the clock already,
+    // and the requested time must win so the result really is N seconds.
+    await redis.hSet(keys.startsKey(utcDate), { [LOCAL_USER.userId]: String(nowMs - seconds * 1000) });
     const r = await apiFetch('POST', '/api/submit', { path: route });
     if (r.status !== 200) {
       return send(res, r.status, JSON.stringify(r.json, null, 2), {

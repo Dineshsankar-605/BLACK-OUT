@@ -404,7 +404,7 @@ describe('intercom hints', () => {
     }
   });
 
-  it('never points at a specific tile (hints are general, not today''s path)', () => {
+  it("never points at a specific tile (hints are general, not today's path)", () => {
     for (const line of Object.values(INTERCOM_HINTS).flat()) {
       expect(line).not.toMatch(/\bROW\b|\bCOLUMN\b|\bCOL\b|SECTOR|R\dC\d|\(\d,\s*\d\)/);
     }

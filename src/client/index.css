@@ -2637,8 +2637,12 @@ a:focus-visible {
 
 /* ---------- Responsive layout ---------- */
 
-/* Phones under 420px: the header keeps one row; the date moves into the skyline chip. */
-@media (max-width: 419px) {
+/*
+ * Phones under 460px: the header keeps one row and the tagline stays whole;
+ * the date moves into the skyline chip. (At 420-459px the date chip used to
+ * squeeze "THE GRID IS LYING" into an ellipsis.)
+ */
+@media (max-width: 459px) {
   .date-chip {
     display: none;
   }
@@ -2664,6 +2668,34 @@ a:focus-visible {
 
   .memo-stat dd {
     font-size: 0.85rem;
+  }
+}
+
+/* Phones: the one-time tips card stacks chips on top and puts "Got it" beside the rule, ~35px shorter. */
+@media (max-width: 500px) {
+  .quickkey {
+    gap: 6px;
+    padding: 7px 9px;
+  }
+
+  .quickkey-chips {
+    grid-column: 1 / -1;
+    gap: 5px;
+  }
+
+  .quickkey-chips .chip {
+    padding: 2px 8px;
+    font-size: 0.62rem;
+  }
+
+  .quickkey-rule {
+    grid-column: 1;
+    font-size: 0.68rem;
+  }
+
+  .quickkey-dismiss {
+    grid-column: 2;
+    grid-row: 2;
   }
 }
 
