@@ -7,8 +7,13 @@
  * in-memory Redis and a fake logged-in user, so the game can be played in a
  * desktop or phone browser without Reddit.
  *
- *   npm run build
+ *   npm run preview:local                 (builds, then serves on http://localhost:3000)
+ *   npm run preview:local -- --seed-city  (any option below can follow the --)
  *   node scripts/local-preview.mjs [--seed-city[=N]] [--anon] [--port=N] [--help]
+ *
+ * Every /api/* request the client makes (state, start, submit, saboteur) goes
+ * through the same Hono router Reddit runs, so leaderboard, yesterday's report,
+ * city stages and the saboteur flow behave exactly as in production.
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -44,7 +49,11 @@ Usage: node scripts/local-preview.mjs [options]
   --seed-city[=N]  Seed N solvers today (default 5), yesterday's report, and
                    make local_operator yesterday's #1 champion.
   --anon           Start logged out (see the unauthenticated view).
-  --port=N         Port to listen on (default 4173).
+  --port=N         Port to listen on (default 3000).
+
+Pages:
+  /  and  /game                 control room (game.html)
+  /splash                       feed card (splash.html)
   --help           Show this help.
 
 Dev endpoints (open in the browser, add &go=game or &go=splash to jump back):
@@ -60,7 +69,7 @@ Dev endpoints (open in the browser, add &go=game or &go=splash to jump back):
 }
 
 const portArg = flagValue('port');
-const PORT = portArg === undefined || portArg === '' ? 4173 : Number.parseInt(portArg, 10);
+const PORT = portArg === undefined || portArg === '' ? 3000 : Number.parseInt(portArg, 10);
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
   console.error(`Invalid --port value: ${portArg}`);
   process.exit(1);
@@ -310,6 +319,13 @@ function redirect(res, location) {
   send(res, 302, '', { Location: location });
 }
 
+/** Clean page URLs. The .html files stay reachable directly too. */
+const PAGE_ROUTES = {
+  '/': '/game.html',
+  '/game': '/game.html',
+  '/splash': '/splash.html',
+};
+
 function serveStatic(req, res, pathname) {
   let decoded;
   try {
@@ -436,8 +452,8 @@ function devMenuHtml(message) {
     ['/dev/time?plusHours=23&plusMinutes=56', 'Clock: jump near midnight (Saboteur cutoff)'],
     ['/dev/time?reset=1', 'Clock: back to real time'],
     ['/dev/status', 'Status (JSON)'],
-    ['/game.html', 'Open game (control room)'],
-    ['/splash.html', 'Open splash'],
+    ['/game', 'Open game (control room)'],
+    ['/splash', 'Open splash'],
   ];
   const items = links.map(([href, label]) => `<li><a href="${esc(href)}">${esc(label)}</a></li>`).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -493,8 +509,8 @@ async function handleDev(req, res, url) {
   const sub = url.pathname.replace(/\/+$/, '');
   const go = p.get('go');
   const finish = (message) => {
-    if (go === 'game') return redirect(res, '/game.html');
-    if (go === 'splash') return redirect(res, '/splash.html');
+    if (go === 'game') return redirect(res, '/game');
+    if (go === 'splash') return redirect(res, '/splash');
     console.log(`  dev: ${message}`);
     return sendHtml(res, 200, devMenuHtml(message));
   };
@@ -586,8 +602,14 @@ const server = http.createServer(async (req, res) => {
       sendText(res, 405, 'Method not allowed');
       return;
     }
-    if (pathname === '/') {
-      redirect(res, '/game.html');
+    const page = PAGE_ROUTES[pathname];
+    if (page !== undefined) {
+      serveStatic(req, res, page);
+      return;
+    }
+    // A trailing slash would break the pages' relative asset URLs.
+    if (pathname === '/game/' || pathname === '/splash/') {
+      redirect(res, pathname.slice(0, -1) + url.search);
       return;
     }
     serveStatic(req, res, pathname);
@@ -642,7 +664,9 @@ server.listen(PORT, HOST, () => {
   console.log('');
   console.log('BLACKOUT local preview (dev only, in-memory data, fake login)');
   console.log('');
-  console.log(`  Computer:  http://localhost:${PORT}`);
+  console.log(`  Game:      http://localhost:${PORT}/game`);
+  console.log(`  Splash:    http://localhost:${PORT}/splash`);
+  console.log(`  Dev menu:  http://localhost:${PORT}/dev`);
   if (lan.length === 0) {
     console.log('  Phone:     no LAN IPv4 address found (are you on Wi-Fi?)');
   } else {
@@ -656,9 +680,9 @@ server.listen(PORT, HOST, () => {
       : '  Data:      empty city (CITY OFFLINE). Use /dev or --seed-city'
   );
   console.log('');
-  console.log('  Pages:     /game.html (control room)   /splash.html (feed card)   /dev (scenario menu)');
+  console.log('  API:       /api/state  /api/start  /api/submit  /api/saboteur (real server routes, in-memory Redis)');
   console.log('  Scenarios: /dev/seed?solvers=N  /dev/reset  /dev/login?as=anon  /dev/time?plusHours=N  /dev/autosolve');
-  console.log('  Note:      the splash "expand" button only works inside Reddit; open /game.html directly.');
+  console.log('  Note:      the splash "expand" button only works inside Reddit; open /game directly.');
   console.log('  Phone not connecting? Allow Node.js through Windows Firewall (Private networks),');
   console.log('  and keep the phone on the same Wi-Fi. Press Ctrl+C to stop.');
   console.log('');
