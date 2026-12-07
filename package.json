@@ -11,6 +11,7 @@
     "launch": "npm run deploy && devvit publish",
     "lint": "eslint 'src/**/*.{ts,tsx}'",
     "login": "devvit login",
+    "preview:local": "vite build && node scripts/local-preview.mjs",
     "prettier": "prettier --write .",
     "test": "vitest run",
     "test:types": "tsc --build",
