@@ -2555,12 +2555,16 @@ a:focus-visible {
   }
 }
 
-/* Desktop: the board column is sized from the 75% play height, capped at 640px. */
+/*
+ * Desktop: the Intercom + board column takes the play area below the skyline.
+ * 470px is the chrome above and around the board (header, 25dvh skyline cap,
+ * tabs, Intercom), so the whole board stays on screen; capped at 640px.
+ */
 @media (min-width: 1000px) {
   .tab-panel--grid > .play-stage {
     justify-self: center;
-    width: min(100%, 640px, max(380px, calc(75vh - 110px)));
-    width: min(100%, 640px, max(380px, calc(75dvh - 110px)));
+    width: min(100%, 640px, max(360px, calc(100vh - 470px)));
+    width: min(100%, 640px, max(360px, calc(100dvh - 470px)));
   }
 }
 
