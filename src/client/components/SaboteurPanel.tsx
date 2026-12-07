@@ -19,6 +19,21 @@ const STATUS_TEXT: Record<SaboteurState['status'], string> = {
   EXPIRED: 'SELECTION CLOSED',
 };
 
+/** The daily cycle in three scannable steps. */
+const HANDOFF_STEPS: readonly { n: string; title: string; copy: string }[] = [
+  { n: '01', title: 'WIN #1 BY 00:00 UTC', copy: 'The fastest verified time at midnight locks in the Saboteur crown.' },
+  {
+    n: '02',
+    title: 'PICK BEFORE 23:55 UTC NEXT DAY',
+    copy: 'The locked champion gets 23h 55m to plant 1 of 3 traps for the following day’s grid.',
+  },
+  {
+    n: '03',
+    title: 'AUTO-FALLBACK GUARANTEE',
+    copy: 'On Day 1, or if the champion misses 23:55 UTC, AUTO-SABOTEUR arms the grid automatically.',
+  },
+];
+
 type OptionCardProps = {
   option: SaboteurOption;
   selected: boolean;
@@ -62,8 +77,21 @@ export function SaboteurPanel({ saboteur, nowMs, busy, error, onSelect }: Sabote
   };
 
   return (
-    <section className="panel" aria-label="Saboteur control">
+    <section className="panel saboteur" aria-label="Saboteur control">
       <h2 className="panel-title">SABOTEUR CONTROL</h2>
+      <ol className="handoff" aria-label="Midnight handoff">
+        {HANDOFF_STEPS.map((step) => (
+          <li key={step.n} className="handoff-step">
+            <span className="handoff-badge mono tnum" aria-hidden="true">
+              {step.n}
+            </span>
+            <div className="handoff-body">
+              <p className="handoff-title mono">{step.title}</p>
+              <p className="handoff-copy">{step.copy}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
       <div className="saboteur-head">
         <span className={`status-badge status-badge--${saboteur.status.toLowerCase()}`}>{STATUS_TEXT[saboteur.status]}</span>
         <span className="mono tnum saboteur-clock">
@@ -73,7 +101,7 @@ export function SaboteurPanel({ saboteur, nowMs, busy, error, onSelect }: Sabote
 
       <p className="mono saboteur-line">
         {saboteur.championUsername === null
-          ? 'NO VERIFIED SOLVER YESTERDAY. AUTO-FAULT PROTOCOL RUNS TOMORROW.'
+          ? "NO VERIFIED SOLVER YESTERDAY. AUTO-SABOTEUR ARMS TOMORROW'S GRID."
           : `YESTERDAY'S CHAMPION: u/${saboteur.championUsername}`}
       </p>
 
@@ -81,7 +109,7 @@ export function SaboteurPanel({ saboteur, nowMs, busy, error, onSelect }: Sabote
         <p className="mono saboteur-line">TOMORROW&apos;S FAULT IS LOCKED. THE REST OF THE GRID WILL FIND OUT AT MIDNIGHT UTC.</p>
       )}
       {saboteur.status === 'EXPIRED' && (
-        <p className="mono saboteur-line">THE WINDOW CLOSED. AUTO-FAULT PROTOCOL TAKES OVER TOMORROW.</p>
+        <p className="mono saboteur-line">THE WINDOW CLOSED. AUTO-SABOTEUR TAKES OVER TOMORROW.</p>
       )}
       {saboteur.status === 'OPEN' && !saboteur.isCurrentUserChampion && saboteur.championUsername !== null && (
         <p className="mono saboteur-line">THE CHAMPION IS CHOOSING TOMORROW&apos;S FAULT. ONLY THEY CAN SEE THE OPTIONS.</p>

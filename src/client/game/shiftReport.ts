@@ -21,10 +21,10 @@ function seconds(ms: number): string {
   return `${(Math.abs(ms) / 1000).toFixed(1)}s`;
 }
 
-type Comparison = { text: string; beatAverage: boolean; opening: boolean };
+export type Comparison = { text: string; beatAverage: boolean; opening: boolean };
 
 /** Truthful comparison against today's average, from the same numbers the server uses. */
-function compareToAverage(
+export function compareToAverage(
   elapsedMs: number,
   totalSolvers: number,
   averageElapsedMs: number | null

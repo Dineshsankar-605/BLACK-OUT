@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CityRestorationState, SolveCallout } from '../../shared/community';
 import { formatElapsed } from '../game/format';
+import { compareToAverage } from '../game/shiftReport';
 
 /** Everything the memo shows, whether it came from a fresh submit or a reload. */
 export type MemoData = {
@@ -76,37 +77,41 @@ export function IncidentMemo({ memo, report, onUiSound }: IncidentMemoProps) {
     }
   };
 
+  const total = Math.max(memo.rank, memo.totalSolvers);
+  const comparison = compareToAverage(memo.elapsedMs, total, memo.averageElapsedMs);
+  const delta = comparison.opening ? 'OPENING BENCHMARK SET' : comparison.text.toUpperCase();
+  const deltaTone = comparison.opening || comparison.beatAverage ? 'good' : 'neutral';
+
   return (
     <section className="panel memo" aria-label="Official incident memo">
       <h2 className="panel-title memo-title">OFFICIAL INCIDENT MEMO</h2>
-      <dl className="memo-stats mono">
-        <div>
-          <dt>OFFICIAL TIME</dt>
-          <dd className="memo-time tnum">{formatElapsed(memo.elapsedMs)}</dd>
+      <dl className="memo-stats">
+        <div className="memo-stat">
+          <dt className="mono">OFFICIAL TIME</dt>
+          <dd className="mono tnum memo-time">{formatElapsed(memo.elapsedMs)}</dd>
         </div>
-        <div>
-          <dt>RANK</dt>
-          <dd className="tnum">
-            #{memo.rank} <span className="memo-dim">OF {memo.totalSolvers}</span>
+        <div className="memo-stat">
+          <dt className="mono">RANK</dt>
+          <dd className="mono tnum">
+            #{memo.rank} <span className="memo-dim">OF {total}</span>
           </dd>
         </div>
-        <div>
-          <dt>TODAY&apos;S AVG</dt>
-          <dd className="tnum">{memo.averageElapsedMs === null ? '--:--.-' : formatElapsed(memo.averageElapsedMs)}</dd>
-        </div>
-        <div>
-          <dt>CITY STATUS</dt>
-          <dd>
-            STAGE {memo.city.stage} · {memo.city.label}
-          </dd>
+        <div className="memo-stat">
+          <dt className="mono">TODAY&apos;S AVG TIME</dt>
+          <dd className="mono tnum">{memo.averageElapsedMs === null ? '--:--.-' : formatElapsed(memo.averageElapsedMs)}</dd>
         </div>
       </dl>
-      <div className={`solve-callout solve-callout--${memo.callout.tier.toLowerCase()}`} role="status">
-        <span className="solve-callout-badge mono">{memo.callout.badge}</span>
-        <p className="solve-callout-line">{memo.callout.line}</p>
-      </div>
+      <p className={`memo-delta memo-delta--${deltaTone} mono tnum`}>⚡ {delta}</p>
+      <p className={`solve-callout solve-callout--${memo.callout.tier.toLowerCase()}`} role="status">
+        <span className="solve-callout-badge mono">{memo.callout.badge}</span>{' '}
+        <span className="solve-callout-line">{memo.callout.line}</span>
+      </p>
       <div className="share">
-        <button type="button" className="btn btn--ghost share-button" onClick={() => void copyReport()}>
+        <button
+          type="button"
+          className={`btn btn--share share-button${copyState === 'copied' ? ' btn--share-done' : ''}`}
+          onClick={() => void copyReport()}
+        >
           {copyState === 'copied' ? 'COPIED ✓' : '[ COPY SHIFT REPORT ]'}
         </button>
         <p className="share-note mono" role="status">
