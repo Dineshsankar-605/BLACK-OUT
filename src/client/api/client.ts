@@ -55,6 +55,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const SABOTEUR_STATUSES: readonly string[] = ['NO_CHAMPION', 'OPEN', 'LOCKED', 'EXPIRED'];
+
+/** The Saboteur panel renders these fields directly, so check them before they reach React state. */
+function isSaboteurState(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value['status'] === 'string' &&
+    SABOTEUR_STATUSES.includes(value['status']) &&
+    typeof value['canSelect'] === 'boolean' &&
+    typeof value['isCurrentUserChampion'] === 'boolean' &&
+    typeof value['cutoffAtMs'] === 'number' &&
+    (value['championUsername'] === null || typeof value['championUsername'] === 'string') &&
+    (value['selectedCandidateId'] === null || typeof value['selectedCandidateId'] === 'string') &&
+    Array.isArray(value['options'])
+  );
+}
+
 function isStateResponse(value: unknown): value is StateResponse {
   return (
     isRecord(value) &&
@@ -70,7 +87,7 @@ function isStateResponse(value: unknown): value is StateResponse {
     isRecord(value['city']) &&
     (value['averageElapsedMs'] === null || typeof value['averageElapsedMs'] === 'number') &&
     (value['solveCallout'] === null || isRecord(value['solveCallout'])) &&
-    isRecord(value['saboteur']) &&
+    isSaboteurState(value['saboteur']) &&
     isRecord(value['yesterdayReport']) &&
     isRecord(value['sabotageAttribution'])
   );
@@ -106,7 +123,7 @@ function isSaboteurResponse(value: unknown): value is SaboteurSelectResponse {
     isRecord(value) &&
     (value['status'] === 'selected' || value['status'] === 'already_selected') &&
     typeof value['selectedCandidateId'] === 'string' &&
-    isRecord(value['saboteur'])
+    isSaboteurState(value['saboteur'])
   );
 }
 

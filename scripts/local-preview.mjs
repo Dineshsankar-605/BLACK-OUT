@@ -523,12 +523,13 @@ async function runIntercomChecks() {
   });
   const wire = (n) => snake.slice(0, n);
   const pools = { ...lib.INTERCOM_LINES, SOLVED: Object.values(lib.SOLVED_LINES).flat() };
+  for (const [trigger, hints] of Object.entries(lib.INTERCOM_HINTS)) pools[trigger] = [...pools[trigger], ...hints];
   const results = [];
   const check = (expected, how, variant = null) => {
     const m = engine.current();
     const pass =
       m.trigger === expected && pools[expected].includes(m.text) && m.text.length > 0 && (variant === null || m.variant === variant);
-    results.push({ trigger: expected, how, shown: m.trigger, variant: m.variant, text: m.text, pass });
+    results.push({ trigger: expected, how, shown: m.trigger + (m.hint ? ' (HINT)' : ''), variant: m.variant, text: m.text, pass });
   };
   const wait = (ms) => {
     t += ms;
@@ -554,6 +555,18 @@ async function runIntercomChecks() {
   t += 100;
   engine.invalidRoute();
   check('INVALID_ROUTE', '400 INVALID_ROUTE, 0.1s after the last line (overrides the cooldown)');
+  engine.invalidRoute();
+  {
+    const m = engine.current();
+    results.push({
+      trigger: 'HINTS',
+      how: 'Second rejection on the same board switches from a joke to a hint',
+      shown: m.trigger + (m.hint ? ' (HINT)' : ''),
+      variant: null,
+      text: m.text,
+      pass: m.trigger === 'INVALID_ROUTE' && m.hint === true && lib.INTERCOM_HINTS.INVALID_ROUTE.includes(m.text),
+    });
+  }
   engine.solved(15_000, 'submit');
   check('SOLVED', '200 solve in 15s (FAST pool)', 'FAST');
 

@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { IntercomBar } from '../components/IntercomBar';
 import { LiveIntercom } from '../components/LiveIntercom';
 import {
+  HINT_TRIGGERS,
+  INTERCOM_HINTS,
   INTERCOM_LINES,
   INTERCOM_TIMING,
   INTERCOM_TRIGGERS,
@@ -12,6 +14,7 @@ import {
   createIntercomEngine,
   createLinePicker,
   solveVariant,
+  usesHint,
 } from './intercomLines';
 import type { IntercomEngine, IntercomTrigger } from './intercomLines';
 
@@ -76,7 +79,11 @@ const decode = (html: string): string => html.replace(/&#x27;/g, "'").replace(/&
 // ---------------------------------------------------------------------------
 
 describe('intercom message bank', () => {
-  const all = [...Object.values(INTERCOM_LINES).flat(), ...Object.values(SOLVED_LINES).flat()];
+  const all = [
+    ...Object.values(INTERCOM_LINES).flat(),
+    ...Object.values(INTERCOM_HINTS).flat(),
+    ...Object.values(SOLVED_LINES).flat(),
+  ];
 
   it('covers all 8 triggers with at least 5 lines each (victory split into 4 speed pools)', () => {
     expect(INTERCOM_TRIGGERS).toHaveLength(8);
@@ -171,7 +178,10 @@ describe('intercom triggers', () => {
     clock.advance(INTERCOM_TIMING.deepStuckMs - INTERCOM_TIMING.idleMs - 5_000);
     engine.tick();
     expect(engine.current().trigger).toBe('DEEPLY_STUCK');
-    expect(pool('DEEPLY_STUCK')).toContain(engine.current().text);
+    // Deeply stuck leads with real guidance.
+    expect(engine.current().hint).toBe(true);
+    expect(INTERCOM_HINTS.DEEPLY_STUCK).toContain(engine.current().text);
+    expect(render(engine)).toContain('data-hint="true"');
     expect(render(engine)).toContain('data-trigger="DEEPLY_STUCK"');
 
     const deepId = engine.current().id;
@@ -376,6 +386,90 @@ describe('intercom triggers', () => {
     unsubscribe();
     engine.invalidRoute();
     expect(calls).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Gameplay hints
+// ---------------------------------------------------------------------------
+
+describe('intercom hints', () => {
+  it('has 4+ general hints for each stuck/error/backtrack trigger, covering the real rules', () => {
+    expect(HINT_TRIGGERS).toEqual(['IDLE_STUCK', 'DEEPLY_STUCK', 'INVALID_ROUTE', 'BACKTRACK']);
+    for (const trigger of HINT_TRIGGERS) expect(INTERCOM_HINTS[trigger].length).toBeGreaterThanOrEqual(4);
+    const text = Object.values(INTERCOM_HINTS).flat().join(' ');
+    // Strict node order, the decoy twin, covering every cell, ending on OUT, working backward, corners.
+    for (const idea of ['IN → 1 → 2 → 3 → 4 → OUT', 'TWIN', 'FAKE NODE', '36 CELLS', '36TH CELL', 'BACKWARD FROM OUT', 'CORNER']) {
+      expect(text).toContain(idea);
+    }
+  });
+
+  it('never points at a specific tile (hints are general, not today''s path)', () => {
+    for (const line of Object.values(INTERCOM_HINTS).flat()) {
+      expect(line).not.toMatch(/\bROW\b|\bCOLUMN\b|\bCOL\b|SECTOR|R\dC\d|\(\d,\s*\d\)/);
+    }
+  });
+
+  it('escalates from jokes to hints as the same trouble repeats', () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map((n) => usesHint('INVALID_ROUTE', n))).toEqual([false, true, true, false, true, true, false]);
+    expect([1, 2, 3, 4].map((n) => usesHint('DEEPLY_STUCK', n))).toEqual([true, true, false, true]);
+  });
+
+  it('repeated INVALID_ROUTE: joke, then hints, then a joke again, each line different', () => {
+    const { engine } = setup();
+    const seen: { hint: boolean; text: string }[] = [];
+    for (let i = 0; i < 4; i++) {
+      engine.invalidRoute();
+      const m = engine.current();
+      expect(m.trigger).toBe('INVALID_ROUTE');
+      seen.push({ hint: m.hint, text: m.text });
+    }
+    expect(seen.map((x) => x.hint)).toEqual([false, true, true, false]);
+    expect(pool('INVALID_ROUTE')).toContain(seen[0]?.text);
+    expect(INTERCOM_HINTS.INVALID_ROUTE).toContain(seen[1]?.text);
+    expect(INTERCOM_HINTS.INVALID_ROUTE).toContain(seen[2]?.text);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]?.text).not.toBe(seen[i - 1]?.text);
+    const html = renderToStaticMarkup(createElement(IntercomBar, { message: 'X', trigger: 'INVALID_ROUTE', hint: true }));
+    expect(html).toContain('intercom--hint');
+  });
+
+  it('repeated idling and backtracking also turn into hints, and a new board starts over', () => {
+    const { clock, engine } = setup();
+    const idleHints: boolean[] = [];
+    for (let i = 0; i < 3; i++) {
+      settle(clock, engine);
+      engine.observePath(wire(i % 2 === 0 ? 2 : 3));
+      clock.advance(INTERCOM_TIMING.idleMs);
+      engine.tick();
+      expect(engine.current().trigger).toBe('IDLE_STUCK');
+      idleHints.push(engine.current().hint);
+    }
+    expect(idleHints).toEqual([false, true, true]);
+
+    const backtrackHints: boolean[] = [];
+    for (let i = 0; i < 2; i++) {
+      for (let n = 2; n <= 8; n++) engine.observePath(wire(n));
+      settle(clock, engine);
+      engine.observePath(wire(1));
+      expect(engine.current().trigger).toBe('BACKTRACK');
+      backtrackHints.push(engine.current().hint);
+      settle(clock, engine);
+    }
+    expect(backtrackHints).toEqual([false, true]);
+
+    engine.newBoard({ checkpointCells: LATE_NODES, initialPath: wire(1), completed: false });
+    engine.invalidRoute();
+    expect(engine.current().hint).toBe(false);
+  });
+
+  it('other triggers never carry the hint flag', () => {
+    const { clock, engine } = setup();
+    expect(engine.current().hint).toBe(false);
+    settle(clock, engine);
+    engine.observePath(wire(2));
+    expect(engine.current()).toMatchObject({ trigger: 'FIRST_MOVE', hint: false });
+    engine.solved(30_000, 'submit');
+    expect(engine.current()).toMatchObject({ trigger: 'SOLVED', hint: false });
   });
 });
 

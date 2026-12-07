@@ -26,5 +26,5 @@ export function LiveIntercom({ engine, active }: LiveIntercomProps) {
     return () => window.clearInterval(id);
   }, [engine, active]);
 
-  return <IntercomBar message={message.text} trigger={message.trigger} variant={message.variant} />;
+  return <IntercomBar message={message.text} trigger={message.trigger} variant={message.variant} hint={message.hint} />;
 }

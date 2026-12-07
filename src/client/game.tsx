@@ -230,8 +230,15 @@ export function App() {
     };
   }, []);
 
+  /** Unmount-safe timeout. Fired ids leave the list, so it never grows over a long session. */
   const later = useCallback((fn: () => void, ms: number): void => {
-    timers.current.push(window.setTimeout(fn, ms));
+    const id = window.setTimeout(() => {
+      const pending = timers.current;
+      const at = pending.indexOf(id);
+      if (at !== -1) pending.splice(at, 1);
+      fn();
+    }, ms);
+    timers.current.push(id);
   }, []);
 
   const dismissQuickKey = useCallback((): void => {
@@ -451,11 +458,19 @@ export function App() {
       setSelecting(true);
       setSaboteurError(null);
       const result = await selectSaboteurCandidate(candidateId, state.utcDate);
+      if (result.ok) {
+        // Show the lock at once from the server's reply, so SELECT never re-enables on stale state.
+        const locked = result.data.saboteur;
+        setState((current) => (current === null ? current : { ...current, saboteur: locked }));
+        await reload();
+      } else if (result.error.kind === 'day_rollover') {
+        await handleRollover();
+      } else {
+        setSaboteurError(describeFailure(result.error));
+      }
+      // Released only after the UI reflects the outcome.
       selectingRef.current = false;
       setSelecting(false);
-      if (result.ok) await reload();
-      else if (result.error.kind === 'day_rollover') await handleRollover();
-      else setSaboteurError(describeFailure(result.error));
     },
     [state, reload, handleRollover]
   );
