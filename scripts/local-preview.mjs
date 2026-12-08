@@ -119,6 +119,11 @@ function createMemoryRedis() {
     async hGet(key, field) {
       return hashes.get(key)?.get(field);
     },
+    async hSet(key, fields) {
+      const h = hashOf(key);
+      for (const [field, value] of Object.entries(fields)) h.set(field, value);
+      return Object.keys(fields).length;
+    },
     async hSetNX(key, field, value) {
       const h = hashOf(key);
       if (h.has(field)) return 0;
@@ -523,12 +528,13 @@ async function runIntercomChecks() {
   });
   const wire = (n) => snake.slice(0, n);
   const pools = { ...lib.INTERCOM_LINES, SOLVED: Object.values(lib.SOLVED_LINES).flat() };
+  for (const [trigger, hints] of Object.entries(lib.INTERCOM_HINTS)) pools[trigger] = [...pools[trigger], ...hints];
   const results = [];
   const check = (expected, how, variant = null) => {
     const m = engine.current();
     const pass =
       m.trigger === expected && pools[expected].includes(m.text) && m.text.length > 0 && (variant === null || m.variant === variant);
-    results.push({ trigger: expected, how, shown: m.trigger, variant: m.variant, text: m.text, pass });
+    results.push({ trigger: expected, how, shown: m.trigger + (m.hint ? ' (HINT)' : ''), variant: m.variant, text: m.text, pass });
   };
   const wait = (ms) => {
     t += ms;
@@ -554,6 +560,18 @@ async function runIntercomChecks() {
   t += 100;
   engine.invalidRoute();
   check('INVALID_ROUTE', '400 INVALID_ROUTE, 0.1s after the last line (overrides the cooldown)');
+  engine.invalidRoute();
+  {
+    const m = engine.current();
+    results.push({
+      trigger: 'HINTS',
+      how: 'Second rejection on the same board switches from a joke to a hint',
+      shown: m.trigger + (m.hint ? ' (HINT)' : ''),
+      variant: null,
+      text: m.text,
+      pass: m.trigger === 'INVALID_ROUTE' && m.hint === true && lib.INTERCOM_HINTS.INVALID_ROUTE.includes(m.text),
+    });
+  }
   engine.solved(15_000, 'submit');
   check('SOLVED', '200 solve in 15s (FAST pool)', 'FAST');
 
@@ -678,7 +696,9 @@ async function handleDev(req, res, url) {
     const solved = puzzleLib.solvePuzzle(banked.basePuzzle);
     const route = solved.solutions[0];
     if (route === undefined) return sendText(res, 500, 'Solver found no route for today.');
-    await redis.hSetNX(keys.startsKey(utcDate), LOCAL_USER.userId, String(nowMs - seconds * 1000));
+    // Overwrite (not hSetNX): an open /game tab has usually started the clock already,
+    // and the requested time must win so the result really is N seconds.
+    await redis.hSet(keys.startsKey(utcDate), { [LOCAL_USER.userId]: String(nowMs - seconds * 1000) });
     const r = await apiFetch('POST', '/api/submit', { path: route });
     if (r.status !== 200) {
       return send(res, r.status, JSON.stringify(r.json, null, 2), {

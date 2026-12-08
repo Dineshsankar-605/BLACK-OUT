@@ -13,6 +13,10 @@
  * - INVALID_ROUTE   the server rejects a submit (400 INVALID_ROUTE). Immediate.
  * - SOLVED          a verified solve, or a board that loads already solved. Immediate.
  *
+ * IDLE_STUCK, DEEPLY_STUCK, INVALID_ROUTE and BACKTRACK also have a pool of
+ * general gameplay hints; repeated trouble on the same board shifts them from
+ * jokes to hints (see `usesHint`).
+ *
  * Low-priority lines (everything except INVALID_ROUTE and SOLVED) respect a
  * short cooldown so fast drawing cannot spam the banner; a line that arrives
  * during the cooldown waits and shows once it ends. INVALID_ROUTE and SOLVED
@@ -118,6 +122,54 @@ export const INTERCOM_LINES: Record<LiveTrigger, readonly string[]> = {
   ],
 };
 
+/** Triggers that mix real guidance in with the jokes. */
+export type HintTrigger = 'IDLE_STUCK' | 'DEEPLY_STUCK' | 'INVALID_ROUTE' | 'BACKTRACK';
+export const HINT_TRIGGERS: readonly HintTrigger[] = ['IDLE_STUCK', 'DEEPLY_STUCK', 'INVALID_ROUTE', 'BACKTRACK'];
+
+/**
+ * General rules and solving technique only. Nothing here depends on, or
+ * reveals anything about, a particular day's board.
+ */
+export const INTERCOM_HINTS: Record<HintTrigger, readonly string[]> = {
+  IDLE_STUCK: [
+    'HINT: NUMBERS GO IN ORDER. IN → 1 → 2 → 3 → 4 → OUT, NO SKIPPING.',
+    'HINT: A CORNER TILE HAS TWO EXITS. YOUR WIRE MUST USE BOTH OF THEM.',
+    'HINT: A TILE WITH ONLY TWO OPEN SIDES FORCES THE WIRE THROUGH BOTH.',
+    'HINT: OUT IS THE FINISH LINE. ONLY STEP ON IT AS YOUR 36TH CELL.',
+    'HINT: DULL × SEAMS ARE WALLS. PLAN AROUND THEM BEFORE YOU COMMIT.',
+  ],
+  DEEPLY_STUCK: [
+    'HINT: TWO MATCHING NUMBERS? ONLY ONE FITS THE 1 → 2 → 3 → 4 ORDER.',
+    'HINT: CHECK THE BREAKERS AROUND EACH TWIN. ONE CANNOT FIT THE ORDER.',
+    'HINT: STILL WIRE THROUGH THE FAKE NODE. JUST IGNORE ITS NUMBER.',
+    'HINT: PLAN BACKWARD FROM OUT. WHICH TILE HAS TO BE CELL 35?',
+    "HINT: DON'T LEAVE A CORNER BEHIND. COME BACK LATER AND IT'S CUT OFF.",
+  ],
+  INVALID_ROUTE: [
+    'REJECTED: THE REAL NODES WERE NOT HIT 1 → 2 → 3 → 4. A TWIN FOOLED YOU.',
+    'ORDER CHECK FAILED. A REAL NUMBER CAME TOO EARLY OR TOO LATE.',
+    'NICE COVERAGE, WRONG ORDER. TRY TREATING THE OTHER TWIN AS THE REAL ONE.',
+    'CHECKLIST: 36 CELLS, NUMBERS IN ORDER, LAST STEP ON OUT. ONE BROKE.',
+  ],
+  BACKTRACK: [
+    'FRESH START. TRY WORKING BACKWARD FROM OUT THIS TIME.',
+    'RESET TIP: CLAIM CORNERS AND EDGES EARLY. THE MIDDLE FILLS IN LATER.',
+    'GOOD CALL. A SEALED-OFF POCKET CAN NEVER BE REACHED AGAIN.',
+    'RETRY TIP: HEAD FOR THE NEXT NUMBER, BUT LEAVE A WAY BACK TO THE REST.',
+  ],
+};
+
+/**
+ * Whether the n-th (1-based) occurrence of a trigger on this board uses a hint.
+ * The first idle, rejection or backtrack gets a joke; from then on two of
+ * every three lines are hints, so repeated trouble gets real help instead of
+ * more teasing. DEEPLY_STUCK leads with a hint, since that player needs one.
+ */
+export function usesHint(trigger: HintTrigger, occurrence: number): boolean {
+  if (trigger === 'DEEPLY_STUCK') return occurrence % 3 !== 0;
+  return occurrence > 1 && occurrence % 3 !== 1;
+}
+
 export const SOLVED_LINES: Record<SolveVariant, readonly string[]> = {
   FAST: [
     'SPEEDRUN WORLD RECORD PACE. MISSION PASSED · RESPECT +999.',
@@ -173,6 +225,8 @@ export type IntercomMessage = {
   id: number;
   trigger: IntercomTrigger;
   variant: SolveVariant | null;
+  /** True when the line is a gameplay hint rather than a joke. */
+  hint: boolean;
   text: string;
 };
 
@@ -282,6 +336,7 @@ export function createIntercomEngine(options: IntercomEngineOptions = {}): Inter
     id: nextId++,
     trigger: 'BOOT',
     variant: null,
+    hint: false,
     text: picker.pick('BOOT', INTERCOM_LINES.BOOT),
   };
   let lastShownAt = now();
@@ -297,18 +352,31 @@ export function createIntercomEngine(options: IntercomEngineOptions = {}): Inter
   let halfArmed = true;
   let nodesArmed = true;
   let done = false;
+  /** Per-board count of each hint-capable trigger, to decide joke vs hint. */
+  const occurrences = new Map<HintTrigger, number>();
 
   const emit = (): void => {
     for (const listener of listeners) listener();
   };
 
-  const show = (trigger: IntercomTrigger, variant: SolveVariant | null, text: string): void => {
-    message = { id: nextId++, trigger, variant, text };
+  const show = (trigger: IntercomTrigger, variant: SolveVariant | null, text: string, hint = false): void => {
+    message = { id: nextId++, trigger, variant, hint, text };
     lastShownAt = now();
     emit();
   };
 
+  const isHintTrigger = (trigger: LiveTrigger): trigger is HintTrigger =>
+    (HINT_TRIGGERS as readonly string[]).includes(trigger);
+
   const showLive = (trigger: LiveTrigger): void => {
+    if (isHintTrigger(trigger)) {
+      const occurrence = (occurrences.get(trigger) ?? 0) + 1;
+      occurrences.set(trigger, occurrence);
+      if (usesHint(trigger, occurrence)) {
+        show(trigger, null, picker.pick(`${trigger}:HINT`, INTERCOM_HINTS[trigger]), true);
+        return;
+      }
+    }
     show(trigger, null, picker.pick(trigger, INTERCOM_LINES[trigger]));
   };
 
@@ -356,6 +424,7 @@ export function createIntercomEngine(options: IntercomEngineOptions = {}): Inter
       pending = null;
       holdUntil = 0;
       resetIdle();
+      occurrences.clear();
       done = board.completed;
       if (board.completed) show('SOLVED', 'RELOAD', picker.pick('SOLVED:RELOAD', SOLVED_LINES.RELOAD));
       else showLive('BOOT');
@@ -409,7 +478,7 @@ export function createIntercomEngine(options: IntercomEngineOptions = {}): Inter
       if (done) return;
       pending = null;
       resetIdle();
-      show('INVALID_ROUTE', null, picker.pick('INVALID_ROUTE', INTERCOM_LINES.INVALID_ROUTE));
+      showLive('INVALID_ROUTE');
       holdUntil = now() + INTERCOM_TIMING.alertHoldMs;
     },
 

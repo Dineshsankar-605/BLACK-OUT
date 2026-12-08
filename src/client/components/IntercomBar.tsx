@@ -88,6 +88,8 @@ type IntercomBarProps = {
   trigger?: string;
   /** Victory pool, when the trigger is SOLVED. */
   variant?: string | null;
+  /** The line is a gameplay hint (styled as a tip). */
+  hint?: boolean;
 };
 
 function toneFor(trigger: string | undefined): 'alert' | 'win' | 'live' {
@@ -96,19 +98,22 @@ function toneFor(trigger: string | undefined): 'alert' | 'win' | 'live' {
   return 'live';
 }
 
-function IntercomBarView({ message, stamp, trigger, variant }: IntercomBarProps) {
+function IntercomBarView({ message, stamp, trigger, variant, hint = false }: IntercomBarProps) {
   return (
     <div
-      className={`intercom intercom--${toneFor(trigger)}`}
+      className={`intercom intercom--${toneFor(trigger)}${hint ? ' intercom--hint' : ''}`}
       role="status"
       aria-live="polite"
       data-trigger={trigger}
       data-variant={variant ?? undefined}
+      data-hint={hint ? 'true' : undefined}
     >
       <div className="intercom-frame">
         <div className="intercom-screen">
           <div className="intercom-head">
-            <span className="intercom-head-side">{stamp !== undefined && <Stamp key={stamp} kind={stamp} />}</span>
+            <span className="intercom-head-side">
+              {stamp !== undefined ? <Stamp key={stamp} kind={stamp} /> : <span className="intercom-ticks" aria-hidden="true" />}
+            </span>
             <span className="intercom-badge mono">INTERCOM</span>
             <span className="intercom-live mono" aria-hidden="true">
               <span className="intercom-live-prefix">INTERCOM // </span>
